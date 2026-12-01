@@ -1,0 +1,34 @@
+# Git и локальные артефакты
+.git
+.gitignore
+.venv
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.pytest_cache/
+
+# Секреты и локальные настройки не попадают в образ
+.env
+.env.*
+!.env.example
+
+# Логи, состояние и примеры
+*.log
+logs/
+.ci-watcher-state.json
+sample_log.json
+
+# Документация монтируется томом, а не копируется в образ
+rx262/
+
+# Тесты не нужны в runtime-образе
+tests/
+
+# Файлы развёртывания
+Dockerfile
+.dockerignore
+docker-compose.yml
+DOCKER.md
+README.md
+start.command

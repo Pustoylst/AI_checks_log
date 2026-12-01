@@ -1,0 +1,98 @@
+# Docker Compose для Directum Log Analyzer.
+#
+# Приложение обязано обращаться к Ollama по 127.0.0.1 (это зашито в
+# app/config.py как защита от утечки логов на удалённый сервер). Поэтому
+# контейнер app использует network_mode: "service:ollama" — он делит сетевой
+# namespace с Ollama, и 127.0.0.1:11434 внутри app указывает на Ollama.
+# По этой же причине порты app публикуются на сервисе ollama.
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ai-checks-ollama
+    restart: unless-stopped
+    ports:
+      # Порт веб-интерфейса приложения (app живёт в этом же namespace).
+      - "${APP_PORT:-8000}:8000"
+      # Порт Ollama — нужен только для отладки/прямых запросов, можно убрать.
+      - "${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    # NVIDIA GPU (Linux + nvidia-container-toolkit). На Windows работает
+    # через WSL2 при установленном NVIDIA-драйвере; при необходимости
+    # раскомментируйте блок ниже.
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ai-checks-app
+    restart: unless-stopped
+    network_mode: "service:ollama"
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      # Обязательно localhost: app и ollama в одном сетевом namespace.
+      OLLAMA_BASE_URL: http://127.0.0.1:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-180}
+      OLLAMA_NUM_CTX: ${OLLAMA_NUM_CTX:-8192}
+      RAG_VECTOR_ENABLED: ${RAG_VECTOR_ENABLED:-true}
+      RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-bge-m3:latest}
+      RAG_EMBEDDING_BATCH_SIZE: ${RAG_EMBEDDING_BATCH_SIZE:-16}
+      RAG_VECTOR_MIN_SIMILARITY: ${RAG_VECTOR_MIN_SIMILARITY:-0.45}
+      DIRECTUM_DOCS_PATH: /docs
+      # Сетевую папку Windows (\\host\Logs) нельзя прочитать из Linux-контейнера
+      # напрямую — смонтируйте её как SMB-том или задайте путь, доступный в контейнере.
+      # По умолчанию /logs — пустой каталог внутри образа.
+      LOG_SHARE_PATH: ${LOG_SHARE_PATH:-/logs}
+      LOG_SHARE_MAX_FILES: ${LOG_SHARE_MAX_FILES:-200}
+      LOG_SHARE_SCAN_LIMIT: ${LOG_SHARE_SCAN_LIMIT:-5000}
+      LOG_PREPROCESS_BUDGET_CHARS: ${LOG_PREPROCESS_BUDGET_CHARS:-14000}
+      LOG_PREPROCESS_MAX_BYTES: ${LOG_PREPROCESS_MAX_BYTES:-536870912}
+      LOG_OVERVIEW_BUDGET_CHARS: ${LOG_OVERVIEW_BUDGET_CHARS:-16000}
+      LOG_OVERVIEW_MAX_FILES: ${LOG_OVERVIEW_MAX_FILES:-1000}
+      LOG_OVERVIEW_MAX_BYTES: ${LOG_OVERVIEW_MAX_BYTES:-3221225472}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-}
+      GITHUB_API_URL: ${GITHUB_API_URL:-https://api.github.com}
+      GITHUB_DEFAULT_BRANCH: ${GITHUB_DEFAULT_BRANCH:-main}
+      CI_POLL_INTERVAL_SECONDS: ${CI_POLL_INTERVAL_SECONDS:-60}
+    volumes:
+      # Кэш RAG-индекса и состояние CI-вотчера.
+      - app-data:/data
+      # HTML-справка Directum RX 26.2 (по умолчанию соседняя папка ../rx262).
+      - "${DIRECTUM_DOCS_HOST:-./../rx262}:/docs:ro"
+      # Логи из папки на хосте (пример). Раскомментируйте и укажите свой путь:
+      # - "${LOG_SHARE_HOST:-./logs}:/logs:ro"
+
+  # Однократная загрузка моделей: docker compose --profile init up ollama-init
+  ollama-init:
+    image: ollama/ollama:latest
+    profiles: ["init"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - "ollama pull ${OLLAMA_MODEL:-qwen3:8b} && ollama pull ${RAG_EMBEDDING_MODEL:-bge-m3:latest}"
+
+volumes:
+  ollama-models:
+  app-data:
