@@ -53,7 +53,8 @@ class ShareLogAnalyzeResponse(AnalyzeResponse):
     source: str
     preprocessed: bool = False
     stats: dict[str, Any] | None = None
-
+    proposal: "FixProposal | None" = None
+    fix_message: str | None = None
 
 class ShareLogPreprocessResponse(BaseModel):
     """Compact report produced from a large log without calling the model."""

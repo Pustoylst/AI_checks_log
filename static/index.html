@@ -237,6 +237,11 @@
                     Выберите файл в реестре ниже, настройте режим предобработки и запустите анализ.
                   </p>
                   <div class="gh-form-group mt-3">
+                    <label class="gh-label" for="share-repo-path">Папка исходников на компьютере сервера <span class="gh-optional">(необязательно)</span></label>
+                    <input id="share-repo-path" class="gh-input" type="text" placeholder="C:\путь\к\проекту" autocomplete="off">
+                    <p class="gh-text-muted text-sm">Без доступных исходников агент даст рекомендации. При подтверждённой ошибке в доступном файле появится предпросмотр правки.</p>
+                  </div>
+                  <div class="gh-form-group mt-3">
                     <label class="gh-label" for="share-focus">Режим предобработки</label>
                     <select id="share-focus" class="gh-input">
                       <option value="errors" selected>Ошибки и предупреждения (рекомендуется)</option>
@@ -276,6 +281,8 @@
               <p id="share-result-source" class="gh-text-muted text-sm" hidden></p>
               <p id="share-stats" class="gh-text-muted text-sm" hidden></p>
               <div id="share-result" class="gh-markdown-body"></div>
+              <p id="share-fix-message" class="gh-alert mt-2" role="status" hidden></p>
+              <div id="share-proposal-host"></div>
             </div>
 
             <div class="share-callout">
@@ -288,7 +295,7 @@
               </span>
               <div class="share-callout-text">
                 <p class="gh-text-muted text-sm">Большие логи автоматически сворачиваются в выжимку: счётчики уровней, уникальные ошибки, стеки и контекст. В модель уходят килобайты вместо сотен мегабайт. Файлы читаются напрямую из сетевой папки и не копируются в репозиторий. Используются права учётной записи, под которой запущен сервис.</p>
-                <p class="gh-text-muted text-sm">Для этого источника доступны список, скачивание, выжимка и анализ; предложение исправления подключим следующим шагом.</p>
+                <p class="gh-text-muted text-sm">При доступных исходниках детальный анализ предлагает точную правку с предпросмотром и подтверждением. Без доступа остаются рекомендации. Сетевые логи не изменяются.</p>
               </div>
             </div>
           </div>
@@ -387,6 +394,6 @@
       </footer>
       </main>
     </div>
-    <script src="/static/app.js?v=20261127-ci-proposal-visible"></script>
+    <script src="/static/app.js?v=20261208-share-fixes"></script>
   </body>
 </html>

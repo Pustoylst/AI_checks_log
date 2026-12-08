@@ -124,6 +124,28 @@ async function check(storageBlocked) {
   assert.equal(elements.get('#ci-proposal-host').children.length, 1);
   assert.equal(elements.get('#ci-proposal-host').children[0], elements.get('#proposal-panel'));
   assert.equal(elements.get('#result-panel').hidden, true);
+  fail = false;
+  let withProposal = true;
+  context.fetch = async (url, options) => {
+    requests.push([url, options]);
+    return {ok: true, json: async () => url.startsWith('/apply-fix')
+      ? {message: 'Изменение применено', path: 'calculator.py'}
+      : {result: 'Разбор', source: 'network.log', fix_message: 'Рекомендации',
+         proposal: withProposal ? {path: 'calculator.py', explanation: 'Исправить вычисление', old_text: 'a+b', new_text: 'a-b'} : null}};
+  };
+  await context.analyzeShareFile('network.log');
+  assert.equal(elements.get('#share-proposal-host').children.at(-1), elements.get('#proposal-panel'));
+  assert.equal(elements.get('#proposal-panel').hidden, false);
+  elements.get('#repo-path').value = 'C:\\different';
+  await elements.get('#apply-button').events.click();
+  assert.match(requests.at(-1)[0], /repo=C%3A%5Crepo/);
+  assert.equal(JSON.parse(requests.at(-1)[1].body).approved, true);
+  withProposal = false;
+  await context.analyzeShareFile('other.log');
+  assert.equal(elements.get('#proposal-panel').hidden, true);
+  const before = requests.length;
+  await elements.get('#apply-button').events.click();
+  assert.equal(requests.length, before);
 }
 (async () => {
   await check(false);

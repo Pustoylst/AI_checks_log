@@ -90,6 +90,8 @@ def test_share_analyze_reads_file_and_returns_result(monkeypatch, tmp_path) -> N
         "source": "service.json",
         "preprocessed": False,
         "stats": None,
+        "proposal": None,
+        "fix_message": "Исходники не подключены: доступны только рекомендации по исправлению.",
     }
 
 

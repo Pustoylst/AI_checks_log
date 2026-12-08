@@ -53,6 +53,10 @@ const shareOverviewReport = document.querySelector("#share-overview-report");
 const shareOverviewAnalysis = document.querySelector("#share-overview-analysis");
 const shareOverviewDrilldown = document.querySelector("#share-overview-drilldown");
 
+const shareProposalHost = document.querySelector("#share-proposal-host");
+const shareFixMessage = document.querySelector("#share-fix-message");
+let shareAnalysisRequest = 0;
+let currentProposalRepo = null;
 let currentProposal = null;
 let selectedShareFile = null;
 let currentOverview = null;
@@ -73,7 +77,13 @@ repoPathInput.addEventListener("input", () => {
     console.warn("Не удалось сохранить путь репозитория.", error);
   }
 });
-
+const shareRepoPathInput = document.querySelector("#share-repo-path");
+shareRepoPathInput.value = repoPathInput.value;
+repoPathInput.addEventListener("input", () => { shareRepoPathInput.value = repoPathInput.value; });
+shareRepoPathInput.addEventListener("input", () => {
+  repoPathInput.value = shareRepoPathInput.value;
+  try { localStorage.setItem("directum_repo_path", repoPathInput.value.trim()); } catch (_) {}
+});
 // ==========================================================================
 // 2. ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
 // ==========================================================================
@@ -230,8 +240,11 @@ async function getRepositoryPath() {
 }
 
 
-function showProposal(payload, context = "analyze") {
+function showProposal(payload, context = "analyze", repo = repoPathInput.value.trim()) {
   currentProposal = payload;
+  currentProposalRepo = repo;
+  gitActions.hidden = true;
+  prSuccessBanner.hidden = true;
   proposalExplanation.innerHTML = renderMarkdown(payload.explanation);
   proposalPath.textContent = `Файл: ${payload.path}`;
   oldText.textContent = payload.old_text;
@@ -245,6 +258,8 @@ function showProposal(payload, context = "analyze") {
     // CI-предложение должно оставаться внутри раздела CI/CD, а не
     // переезжать на страницу анализа лога.
     ciProposalHost.appendChild(proposalPanel);
+  } else if (context === "share") {
+    shareProposalHost.appendChild(proposalPanel);
   } else if (analysisOutput) {
     analysisOutput.appendChild(resultPanel);
     analysisOutput.appendChild(proposalPanel);
@@ -445,7 +460,11 @@ async function refreshShareLogs() {
 
 async function analyzeShareFile(name, question = "", triggerButton = shareAnalyzeButton) {
   if (!name) return;
-  setLoading(triggerButton, true, "Анализируем...");
+  const requestId = ++shareAnalysisRequest;
+  currentProposal = null;
+  proposalPanel.hidden = true;
+  shareFixMessage.hidden = true;
+  setLoading(triggerButton, true, "Анализируем и проверяем правку...");
   showShareMessage("");
   shareResultPanel.hidden = true;
 
@@ -462,6 +481,9 @@ async function analyzeShareFile(name, question = "", triggerButton = shareAnalyz
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.detail || "Не удалось проанализировать лог.");
 
+    if (requestId !== shareAnalysisRequest) return;
+    shareFixMessage.textContent = payload.fix_message || "";
+    shareFixMessage.hidden = !payload.fix_message;
     selectedShareFile = name;
     document.querySelectorAll('input[name="share-file"]').forEach((input) => {
       input.checked = input.value === name;
@@ -477,6 +499,7 @@ async function analyzeShareFile(name, question = "", triggerButton = shareAnalyz
     shareStats.textContent = statsText;
     shareStats.hidden = !statsText;
     shareResultPanel.hidden = false;
+    if (payload.proposal) showProposal(payload.proposal, "share", repo);
     shareResultPanel.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
     showShareMessage(error.message || "Не удалось проанализировать лог.", true);
@@ -534,6 +557,10 @@ shareRefreshButton.addEventListener("click", refreshShareLogs);
 
 sharePreprocessButton.addEventListener("click", async () => {
   if (!selectedShareFile) return;
+  ++shareAnalysisRequest;
+  currentProposal = null;
+  proposalPanel.hidden = true;
+  shareFixMessage.hidden = true;
   setLoading(sharePreprocessButton, true, "Готовим выжимку...");
   showShareMessage("");
   shareResultPanel.hidden = true;
@@ -707,7 +734,7 @@ applyButton.addEventListener("click", async () => {
       applyMessage.textContent = "";
   }
 
-  const repo = document.querySelector("#repo-path").value.trim();
+  const repo = currentProposalRepo;
   try {
     const response = await fetch(`/apply-fix?repo=${encodeURIComponent(repo)}`, {
       method: "POST",
@@ -718,7 +745,7 @@ applyButton.addEventListener("click", async () => {
     if (!response.ok) throw new Error(payload.detail || "Изменение не применено.");
     
     if (applyMessage) {
-        applyMessage.textContent = `${payload.message}: ${payload.path}`;
+        applyMessage.textContent = `${payload.message}: ${payload.path}. Проверка тестами ещё не выполнена.`;
         applyMessage.style.color = "var(--gh-success-fg)";
         applyMessage.hidden = false;
     }
@@ -826,7 +853,7 @@ prButton.addEventListener("click", async () => {
   if (prSuccessBanner) prSuccessBanner.hidden = true;
 
   try {
-    const repo = await getRepositoryPath();
+    const repo = currentProposalRepo;
     const response = await fetch(`/github/pull-request?repo=${encodeURIComponent(repo)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

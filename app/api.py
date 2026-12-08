@@ -433,7 +433,13 @@ def share_analyze_endpoint(
     if question:
         payload["question"] = question
 
-    root = _repository_root(repo) if repo else None
+    root = None
+    fix_message = "Исходники не подключены: доступны только рекомендации по исправлению."
+    if repo:
+        try:
+            root = validate_repository_root(repo)
+        except ValueError:
+            fix_message = "Исходники недоступны: доступны только рекомендации. Проверьте путь репозитория."
     try:
         result = analyze_log(payload, repo_root=root, settings=settings)
     except TimeoutError:
@@ -445,11 +451,36 @@ def share_analyze_endpoint(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Не удалось выполнить анализ. Проверьте доступность ИИ-сервиса и повторите попытку.",
         ) from None
+    proposal = None
+    if root is not None:
+        try:
+            proposal = propose_fix(payload, root, settings=settings, analysis=result)
+            from app.tools import _safe_path
+
+            target = _safe_path(root, proposal.path)
+            share_root = Path(settings.log_share_path).resolve()
+            if target == share_root or share_root in target.parents:
+                raise FixProposalError("Изменение исходных логов запрещено")
+            source = target.read_text(encoding="utf-8")
+            if not proposal.old_text.strip() or source.count(proposal.old_text) != 1:
+                raise FixProposalError("Исходный фрагмент недоступен или изменился")
+            if proposal.old_text == proposal.new_text:
+                raise FixProposalError("Предложение не меняет код")
+            proposal.analysis = result
+            fix_message = "Правка предложена, но не применена и не проверена тестами. Проверьте «Было / Станет»."
+        except (FixProposalError, OSError, ValueError) as error:
+            proposal = None
+            fix_message = f"Точная безопасная правка недоступна: {error}. Используйте рекомендации из анализа."
+        except Exception:
+            proposal = None
+            fix_message = "Не удалось подготовить правку. Анализ сохранён; используйте рекомендации и повторите анализ позже."
     return ShareLogAnalyzeResponse(
         result=result,
         source=name,
         preprocessed=preprocessed,
         stats=stats,
+        proposal=proposal,
+        fix_message=fix_message,
     )
 
 
